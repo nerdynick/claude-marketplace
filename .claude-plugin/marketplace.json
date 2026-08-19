@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "<marketplace-name>",
+  "description": "<description>",
+  "owner": {
+    "name": "<owner-name>",
+    "email": "<owner-email>",
+    "url": "<owner-url>"
+  },
+  "plugins": [],
+  "renames": {}
+}

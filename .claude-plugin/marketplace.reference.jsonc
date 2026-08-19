@@ -1,0 +1,622 @@
+// ============================================================================
+// marketplace.reference.jsonc — annotated reference for marketplace.json
+// ============================================================================
+//
+// This file is DOCUMENTATION ONLY. Claude Code never reads it; it loads
+// `.claude-plugin/marketplace.json` by exact filename. Copy the fields you
+// need into that file.
+//
+// IMPORTANT: marketplace.json must be strict JSON. Comments are a parse
+// error — `claude plugin validate` fails with "Unrecognized token '/'".
+// That is why this reference carries the `.jsonc` extension and uses
+// whole-line comments only, so it can be mechanically stripped:
+//
+//     grep -v '^\s*//' .claude-plugin/marketplace.reference.jsonc
+//
+// Every field below is real and accepted by the validator. Fields gated on a
+// Claude Code version are marked; a plugin entry using a source type your
+// users' CLI predates fails to install, and on versions before v2.1.120 the
+// whole marketplace fails to load. Check `claude --version`.
+//
+// Docs: https://code.claude.com/docs/en/plugin-marketplaces
+// ============================================================================
+{
+  // ==========================================================================
+  // ROOT — REQUIRED FIELDS
+  // ==========================================================================
+
+  // Editor autocomplete and validation only. Claude Code ignores it at load.
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+
+  // REQUIRED. Marketplace identifier, kebab-case, no spaces. Public-facing:
+  // users type it as `/plugin install <plugin>@<this-name>`.
+  //
+  // Each user can register only ONE marketplace per name — adding a second
+  // with the same name replaces the first. To publish several plugins under
+  // one name, list them all in this single file.
+  //
+  // These names are reserved for Anthropic and will not load:
+  //   claude-code-marketplace, claude-code-plugins, claude-plugins-official,
+  //   claude-plugins-community, claude-community, anthropic-marketplace,
+  //   anthropic-plugins, agent-skills, anthropic-agent-skills,
+  //   knowledge-work-plugins, life-sciences, claude-for-legal,
+  //   claude-for-financial-services, financial-services-plugins,
+  //   first-party-plugins, healthcare
+  // Names that merely imitate an official one (`official-claude-plugins`,
+  // `anthropic-plugins-v2`) are blocked too. Reserved names are re-checked on
+  // every load, not just on add.
+  "name": "example-marketplace",
+
+  // REQUIRED. Maintainer info. Only `name` is required.
+  "owner": {
+    "name": "Example Team",
+    "email": "team@example.com",
+    "url": "https://github.com/example-org"
+  },
+
+  // ==========================================================================
+  // ROOT — OPTIONAL FIELDS
+  // ==========================================================================
+
+  // Shown in `/plugin` when browsing marketplaces.
+  "description": "Example plugins demonstrating every supported marketplace field.",
+
+  // Version of this manifest (the catalog, not any plugin).
+  "version": "1.0.0",
+
+  // `description` and `version` are also accepted under `metadata` for
+  // backward compatibility. `pluginRoot` is the only metadata field with
+  // behavior: it is prepended to relative plugin `source` paths, letting you
+  // write "source": "formatter" instead of "source": "./plugins/formatter".
+  // Left commented out here because the entries below use full `./` paths.
+  //
+  // "metadata": {
+  //   "pluginRoot": "./plugins",
+  //   "version": "1.0.0",
+  //   "description": "Legacy location for the description."
+  // },
+
+  // Other marketplaces whose plugins may be named in a `dependencies` entry
+  // below. A cross-marketplace dependency on a marketplace not listed here is
+  // blocked at install time.
+  "allowCrossMarketplaceDependenciesOn": ["partner-marketplace"],
+
+  // Auto-uninstall plugins that disappear from the `plugins` array. Accepted
+  // by the JSON Schema but absent from the published field tables — prefer
+  // `renames` below, which is documented and migrates users explicitly.
+  "forceRemoveDeletedPlugins": false,
+
+  // A plugin's `name` is its stable identity: users reference it in
+  // `enabledPlugins`, `pluginConfigs`, and `/plugin install`. Renaming one
+  // breaks every existing install unless you record it here. Map the FORMER
+  // name to its current name, or to `null` if the plugin is gone.
+  //
+  // Requires Claude Code v2.1.193+; older clients ignore this and report
+  // `plugin-not-found`. To change only the UI label, set `displayName` on the
+  // entry and leave `name` alone — no rename needed.
+  //
+  // Treat this map as append-only history. Claude Code follows chains, so a
+  // second rename gets a second entry rather than an edit to the first.
+  // `claude plugin validate` rejects a cycle, or a chain that ends at neither
+  // `null` nor a name present in `plugins`.
+  "renames": {
+    "old-plugin-name": "full-metadata-plugin",
+    "retired-plugin": null
+  },
+
+  // ==========================================================================
+  // PLUGINS
+  // ==========================================================================
+  //
+  // Each entry needs `name` and `source`. Beyond that, an entry accepts any
+  // field from the plugin manifest schema (plugin.json) plus five
+  // marketplace-only fields: `source`, `category`, `tags`, `strict`, and
+  // `relevance`.
+  // ==========================================================================
+  "plugins": [
+    // ------------------------------------------------------------------------
+    // 1. MINIMAL — the only two required fields.
+    // ------------------------------------------------------------------------
+    {
+      "name": "minimal-plugin",
+      "source": "./plugins/minimal-plugin"
+    },
+
+    // ------------------------------------------------------------------------
+    // 2. FULL METADATA — every descriptive field, on a relative-path source.
+    // ------------------------------------------------------------------------
+    {
+      // REQUIRED. kebab-case, no spaces. Public-facing and stable — see
+      // `renames` above before ever changing it.
+      "name": "full-metadata-plugin",
+
+      // REQUIRED. Relative paths must start with `./` and resolve against the
+      // marketplace ROOT (the directory containing `.claude-plugin/`), not
+      // against `.claude-plugin/` itself. Never use `../`.
+      //
+      // Caveat: relative paths need a local copy of the repo. They resolve
+      // when users add the marketplace from a git source or local directory,
+      // but NOT when they add it by direct URL to marketplace.json, since
+      // only that one file is downloaded. Use a git/npm/archive source for
+      // URL-distributed marketplaces.
+      "source": "./plugins/full-metadata-plugin",
+
+      // Label shown in the UI. Falls back to `name`. Free-form casing and
+      // spaces; never used for namespacing or lookup, so changing it is safe.
+      "displayName": "Full Metadata Plugin",
+
+      "description": "Demonstrates every descriptive field a plugin entry accepts.",
+
+      // Pins the plugin. Users receive updates only when this string changes,
+      // so bump it on every published change. A `version` in the plugin's own
+      // plugin.json wins over this one. If set in neither place, the version
+      // falls back to the source commit SHA, then the archive digest, then
+      // `unknown`. Plugins with a `command` source are never pinned.
+      "version": "1.0.0",
+
+      // `name` required; `email` and `url` optional.
+      "author": {
+        "name": "Example Team",
+        "email": "team@example.com",
+        "url": "https://github.com/example-org"
+      },
+
+      "homepage": "https://github.com/example-org/example-marketplace/tree/main/plugins/full-metadata-plugin",
+      "repository": "https://github.com/example-org/example-marketplace",
+
+      // SPDX identifier.
+      "license": "MIT",
+
+      // Discovery and search terms.
+      "keywords": ["example", "reference", "documentation"],
+
+      // Grouping in the `/plugin` UI, e.g. productivity, development, testing.
+      "category": "productivity",
+
+      // Additional searchable tags, alongside `keywords`.
+      "tags": ["template", "starter"],
+
+      // Install the plugin DISABLED so users opt in explicitly. Default true.
+      // Overrides the same field in the plugin's plugin.json.
+      // Requires Claude Code v2.1.154+.
+      "defaultEnabled": true,
+
+      // Free-form; Claude Code never reads it. Useful for your own catalog or
+      // entitlement data. `claude plugin validate` before v2.1.222 flags the
+      // key as unrecognized — harmless, but it will show up as a warning and
+      // therefore fail `--strict`.
+      "metadata": {
+        "catalogId": "cat-001",
+        "tier": "free"
+      }
+    },
+
+    // ------------------------------------------------------------------------
+    // 3. SOURCE TYPES
+    //
+    // A source says where to fetch ONE plugin. It is unrelated to the
+    // marketplace source, which is where marketplace.json itself comes from
+    // and is set by `/plugin marketplace add` or `extraKnownMarketplaces`.
+    // Git-based plugin sources accept both `ref` and `sha`; git-based
+    // marketplace sources accept only `ref`.
+    //
+    // Claude Code copies each installed plugin into ~/.claude/plugins/cache
+    // (except a `command` source in link mode).
+    // ------------------------------------------------------------------------
+
+    // 3a. GitHub — `repo` in owner/repo form.
+    {
+      "name": "github-plugin",
+      "source": {
+        "source": "github",
+        "repo": "example-org/example-plugin"
+      }
+    },
+
+    // 3b. GitHub, pinned. `ref` is a branch or tag; `sha` is a full
+    // 40-character commit SHA. When both are set, `sha` is the effective pin
+    // and the install survives deletion of the branch or tag on most hosts
+    // (GitHub, GitLab, Bitbucket). Servers that cannot fetch by SHA, such as
+    // AWS CodeCommit, still need `ref` to exist and to reach that commit.
+    {
+      "name": "github-pinned-plugin",
+      "source": {
+        "source": "github",
+        "repo": "example-org/example-plugin",
+        "ref": "v2.0.0",
+        "sha": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
+      }
+    },
+
+    // 3c. Any git URL — `https://` or `git@`. The `.git` suffix is optional,
+    // so Azure DevOps and AWS CodeCommit URLs work without it.
+    {
+      "name": "git-url-plugin",
+      "source": {
+        "source": "url",
+        "url": "https://gitlab.com/example-team/example-plugin.git",
+        "ref": "main"
+      }
+    },
+
+    // 3d. Subdirectory of a git repo. Uses a sparse, partial clone, so a
+    // large monorepo costs little bandwidth. `url` also accepts GitHub
+    // shorthand (`owner/repo`) and SSH URLs.
+    {
+      "name": "git-subdir-plugin",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/example-org/monorepo.git",
+        "path": "tools/claude-plugin",
+        "ref": "v2.0.0"
+      }
+    },
+
+    // 3e. npm package, installed with `npm install`. `version` takes an exact
+    // version or a range; `registry` points at a private registry.
+    {
+      "name": "npm-plugin",
+      "source": {
+        "source": "npm",
+        "package": "@example-org/claude-plugin",
+        "version": "^2.0.0",
+        "registry": "https://npm.example.com"
+      }
+    },
+
+    // 3f. Zip over HTTPS — installs without git or npm on the user's machine.
+    // Requires Claude Code v2.1.224+.
+    //
+    // `url` must be HTTPS; `http://`, loopback, link-local, and
+    // cloud-metadata hosts are refused, and every redirect hop is re-checked.
+    // Claude Code looks for `.claude-plugin/` at the archive root or inside a
+    // single top-level folder — no deeper. Max 256 MiB.
+    //
+    // `sha256` (64 hex chars) is verified on every download. It also serves
+    // as the version when none is declared, so if you DO declare `version`,
+    // bump it when you replace the zip or users keep the cached copy.
+    {
+      "name": "archive-plugin",
+      "source": {
+        "source": "archive",
+        "url": "https://artifacts.example.com/claude-plugins/example-plugin-2.1.0.zip",
+        "sha256": "6bfa50e3d2e00c052b46abe51fff89346ac803e45771f76dcf6df1ab74cca5e1"
+      }
+    },
+
+    // 3g. Plugin directory produced by a locally installed tool.
+    // Requires Claude Code v2.1.229+.
+    //
+    // The command runs through the platform shell from the user's home
+    // directory, must print exactly one line on stdout — the absolute path of
+    // a directory holding the complete plugin — and exit 0. Claude Code
+    // re-runs it on install/update and once per session in the background, so
+    // users pick up the tool's changed output without reinstalling.
+    //
+    // Users are shown the exact command string and must accept it; changing
+    // `command` or `mode` later stops the re-runs until they accept again.
+    // Admins can block this source type entirely via
+    // `disableCommandPluginSources`, and `allowManagedHooksOnly` blocks it by
+    // default.
+    //
+    // `timeout`: whole seconds, default 60, max 600.
+    // `mode`: "copy" (default) copies into the cache and versions by content
+    //   hash. "link" uses the directory in place — for large trees like a
+    //   rendered SDK export; nothing is copied, size limits do not apply, the
+    //   directory must stay put, and Node.js dependencies are NOT installed
+    //   for it. Link mode is unsupported on Windows.
+    {
+      "name": "command-plugin",
+      "source": {
+        "source": "command",
+        "command": "example-tool claude-plugin-path",
+        "timeout": 60,
+        "mode": "copy"
+      }
+    },
+
+    // ------------------------------------------------------------------------
+    // 4. CURATED ENTRY — `strict: false` plus component path overrides.
+    //
+    // `strict` controls who defines the plugin's components (skills, agents,
+    // hooks, MCP servers, output styles):
+    //   true  (default) — plugin.json is authoritative; fields here ADD to it.
+    //   false           — this entry is the ENTIRE definition. If the plugin
+    //                     also declares components in plugin.json, that is a
+    //                     conflict and the plugin fails to load. Use it when
+    //                     you are curating a repo of raw files, or exposing a
+    //                     plugin differently than its author structured it.
+    //                     No plugin.json is required at all.
+    //
+    // All paths are relative to the PLUGIN root.
+    // ------------------------------------------------------------------------
+    {
+      "name": "curated-plugin",
+      "source": {
+        "source": "github",
+        "repo": "example-org/raw-files-repo"
+      },
+      "description": "Marketplace-defined components over a repo of raw files.",
+      "strict": false,
+
+      // Directories holding <name>/SKILL.md. ADDS to the default `skills/`
+      // scan rather than replacing it.
+      //
+      // Special case: when several entries share one skills folder at the
+      // marketplace root ("source": "./"), list specific subdirectories so
+      // each entry loads only its own — with a marketplace-root source the
+      // listed paths become the complete set. Listing "./skills/" itself, or
+      // the plugin root, keeps the full scan. If none of the listed paths
+      // exist, the default scan runs.
+      "skills": ["./skills/", "./extra-skills/"],
+
+      // Flat .md skill files, or directories of them. Individual files and
+      // directories can be mixed.
+      "commands": ["./commands/core/", "./commands/experimental/preview.md"],
+
+      // Agent markdown files.
+      "agents": ["./agents/security-reviewer.md", "./agents/compliance-checker.md"],
+
+      // Output style definitions.
+      "outputStyles": ["./output-styles/"],
+
+      // Workflow script files or directories.
+      "workflows": ["./workflows/"],
+
+      // Inline hook config, or a path to a hooks JSON file ("./hooks.json").
+      // Use ${CLAUDE_PLUGIN_ROOT} to reach files inside the installed plugin;
+      // use ${CLAUDE_PLUGIN_DATA} for state that must survive updates.
+      // Hook types include command, prompt, agent, http, and mcp_tool; events
+      // include PreToolUse, PostToolUse, UserPromptSubmit, SessionStart,
+      // SessionEnd, Stop, PreCompact, and many more.
+      "hooks": {
+        "PostToolUse": [
+          {
+            "matcher": "Write|Edit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "${CLAUDE_PLUGIN_ROOT}/scripts/validate.sh",
+                "timeout": 30
+              }
+            ]
+          }
+        ]
+      },
+
+      // Inline MCP servers, or a path to an MCP config file ("./.mcp.json").
+      // Transports: stdio (command/args/env), http and sse (url/headers, with
+      // optional oauth), and ws (url/headers).
+      "mcpServers": {
+        "example-stdio": {
+          "type": "stdio",
+          "command": "${CLAUDE_PLUGIN_ROOT}/servers/db-server",
+          "args": ["--config", "${CLAUDE_PLUGIN_ROOT}/config.json"],
+          "env": { "LOG_LEVEL": "info" }
+        },
+        "example-http": {
+          "type": "http",
+          "url": "https://mcp.example.com/v1",
+          "headers": { "X-Client": "claude-code" }
+        }
+      },
+
+      // Language servers for code intelligence. `command` and
+      // `extensionToLanguage` are required; `args`, `env`, `transport`
+      // ("stdio" | "socket"), `initializationOptions`, `settings`,
+      // `workspaceFolder`, `startupTimeout`, `shutdownTimeout`,
+      // `restartOnCrash`, and `maxRestarts` are optional.
+      "lspServers": {
+        "pyright": {
+          "command": "pyright-langserver",
+          "args": ["--stdio"],
+          "extensionToLanguage": { ".py": "python", ".pyi": "python" },
+          "transport": "stdio",
+          "restartOnCrash": true,
+          "maxRestarts": 3
+        }
+      },
+
+      // Themes and background monitors. Their schema may change between
+      // releases, which is why they live under `experimental`. The JSON
+      // Schema also accepts `themes` and `monitors` at the entry's top level,
+      // but `experimental` is the documented form.
+      "experimental": {
+        "themes": "./themes/",
+        "monitors": "./monitors.json"
+      }
+    },
+
+    // ------------------------------------------------------------------------
+    // 5. CONFIGURABLE ENTRY — userConfig, channels, dependencies.
+    // ------------------------------------------------------------------------
+    {
+      "name": "configurable-plugin",
+      "source": "./plugins/configurable-plugin",
+      "description": "Prompts for configuration at enable time and requires other plugins.",
+
+      // Values Claude Code prompts for when the plugin is enabled — use this
+      // instead of asking users to hand-edit settings.json. Keys must be
+      // valid identifiers.
+      //
+      // `type` ("string" | "number" | "boolean" | "directory" | "file"),
+      // `title`, and `description` are required on each field. Optional:
+      // `required`, `default`, `sensitive`, `multiple` (string type only),
+      // and `min`/`max` (number type only).
+      //
+      // Reachable as ${user_config.KEY} in MCP/LSP configs, skill and agent
+      // content, and exec-form hook commands; exported to hook processes as
+      // CLAUDE_PLUGIN_OPTION_<KEY>. Non-sensitive values are stored in
+      // pluginConfigs[<plugin-id>].options in the user's settings.json;
+      // `sensitive: true` masks the input and routes it to secure storage
+      // (macOS Keychain or ~/.claude/.credentials.json) instead.
+      "userConfig": {
+        "api_endpoint": {
+          "type": "string",
+          "title": "API endpoint",
+          "description": "Base URL of your team's API.",
+          "required": true,
+          "default": "https://api.example.com"
+        },
+        "api_token": {
+          "type": "string",
+          "title": "API token",
+          "description": "Token used to authenticate. Stored in secure storage.",
+          "required": true,
+          "sensitive": true
+        },
+        "max_retries": {
+          "type": "number",
+          "title": "Max retries",
+          "description": "How many times to retry a failed request.",
+          "min": 1,
+          "max": 10,
+          "default": 3
+        },
+        "enable_cache": {
+          "type": "boolean",
+          "title": "Enable caching",
+          "description": "Cache API responses for the session.",
+          "default": true
+        },
+        "config_dir": {
+          "type": "directory",
+          "title": "Config directory",
+          "description": "Directory holding local configuration."
+        },
+        "cert_file": {
+          "type": "file",
+          "title": "Certificate file",
+          "description": "Client certificate used for mTLS."
+        },
+        "extra_tags": {
+          "type": "string",
+          "title": "Extra tags",
+          "description": "Additional tags to attach. Accepts multiple values.",
+          "multiple": true,
+          "default": ["team"]
+        }
+      },
+
+      // Message channels backed by a bundled MCP server. `server` must match
+      // a key in `mcpServers`. `displayName` and a per-channel `userConfig`
+      // (same field schema as above) are optional.
+      "channels": [
+        {
+          "server": "example-http",
+          "displayName": "Ops Channel",
+          "userConfig": {
+            "room_id": {
+              "type": "string",
+              "title": "Room ID",
+              "description": "Channel or room to post into."
+            }
+          }
+        }
+      ],
+
+      // Plugins that must be installed and enabled alongside this one. They
+      // are installed and enabled transitively at the same scope, and
+      // disabling one that still has dependents fails with the chain named.
+      //
+      // Shorthand string, or an object with `name` plus a semver `version`
+      // range, or plus `marketplace` to depend across marketplaces — which
+      // also requires this marketplace's `allowCrossMarketplaceDependenciesOn`
+      // to list that marketplace (see root fields above). Claude Code never
+      // installs a `command`-sourced plugin as a dependency.
+      "dependencies": [
+        "minimal-plugin",
+        { "name": "full-metadata-plugin", "version": "^1.0.0" },
+        { "name": "partner-plugin", "marketplace": "partner-marketplace" }
+      ]
+    },
+
+    // ------------------------------------------------------------------------
+    // 6. SUGGESTED ENTRY — `relevance`, for org-recommended plugins.
+    //
+    // Tells Claude Code when to SUGGEST this plugin: a spinner tip, a
+    // session-start notice, and a pin at the top of the `/plugin` Discover
+    // tab. Claude Code never installs anything on its own.
+    //
+    // Requires Claude Code v2.1.152+, and takes effect ONLY for marketplaces
+    // an administrator allowlists in managed settings via
+    // `pluginSuggestionMarketplaces` (plus a source declaration in
+    // `extraKnownMarketplaces` or `strictKnownMarketplaces` for any
+    // non-official marketplace). Without that, the block is inert and the
+    // entry behaves like any other.
+    //
+    // Matching is local: no network traffic, and nothing about which signals
+    // matched is reported to Anthropic or to you.
+    // ------------------------------------------------------------------------
+    {
+      "name": "suggested-plugin",
+      "source": "./plugins/suggested-plugin",
+      "description": "Terraform conventions and helpers.",
+      "relevance": {
+        // Fills "Working with <topic>?" in the spinner tip. Defaults to the
+        // plugin name with each hyphen segment capitalized. Max 64 chars.
+        "topic": "Terraform",
+
+        // At least one signal is required for the plugin to be suggestible.
+        "signals": {
+          // Globs against the session's working directory — matched both as
+          // an absolute path and, inside a git repo, relative to the repo
+          // root. Case-insensitive, forward-slash normalized. Each pattern
+          // matches the directory and everything under it, so `infra`,
+          // `infra/`, and `infra/**` are equivalent. This is the ONLY signal
+          // that can match at session start. Max 10 patterns, 256 chars each.
+          "cwd": ["infra", "terraform"],
+
+          // Command names from shell commands Claude ran this session, exact
+          // match. Only the leading command of an invocation is recorded
+          // (after env assignments and `sudo`), so `cd infra && terraform
+          // plan` records `cd`, not `terraform`. Max 10 entries, 64 chars.
+          "cli": ["terraform", "tofu"],
+
+          // Bare lowercase hostnames seen in http(s) URLs in Bash commands —
+          // no scheme, port, or path, or validation rejects the entry.
+          // Max 20 entries, 128 chars each.
+          "hosts": ["registry.terraform.io"],
+
+          // Globs against paths of files Claude read this session, which also
+          // covers files it wrote or edited and auto-loaded CLAUDE.md files.
+          // Case-insensitive. Max 10 patterns, 256 chars each.
+          "filesRead": ["**/*.tf", "**/*.tfvars"],
+
+          // Dependencies found in package manifests Claude read. Both values
+          // are JavaScript RegExp source strings, max 256 chars — so every
+          // backslash is doubled in JSON. `file` matches the manifest's
+          // recorded path (usually absolute, NOT separator-normalized, so
+          // handle both separators and anchor at the END — a start-anchored
+          // pattern never matches an absolute path) case-insensitively;
+          // `pattern` matches the contents, case-sensitively. Manifests over
+          // 512 KB are skipped. Max 10 entries.
+          "manifestDeps": [
+            {
+              "file": "[/\\\\]package\\.json$",
+              "pattern": "\"stripe\"\\s*:"
+            }
+          ]
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // NOTES ON FIELDS NOT SHOWN ABOVE
+    //
+    // - `settings`: an object of settings merged while the plugin is enabled.
+    //   Accepted by the JSON Schema and the validator, but not in the
+    //   published field tables. The documented mechanism is a `settings.json`
+    //   file in the plugin directory, which supports only the `agent` and
+    //   `subagentStatusLine` keys. Prefer `userConfig` for anything the user
+    //   should control.
+    //
+    // - Unrecognized fields are ignored at load time so metadata from other
+    //   ecosystems does not break anything. `claude plugin validate --strict`
+    //   turns those warnings into errors, which is what `make validate` runs.
+    //
+    // - Relative `source` paths are NOT checked for existence by the
+    //   validator. A typo there surfaces only at install time.
+    // ------------------------------------------------------------------------
+  ]
+}
