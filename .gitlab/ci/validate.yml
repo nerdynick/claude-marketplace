@@ -1,0 +1,33 @@
+# GitLab CI — the validation suite, kept in one place so the merge-request and
+# release pipelines run identical checks. Every job delegates to a Makefile
+# target, so `make validate` locally is what CI runs.
+#
+# These are also the checks the pre-commit hook runs (scripts/hooks/pre-commit).
+# The hook is the fast local mirror and is bypassable with --no-verify; this
+# pipeline is the backstop that is not.
+
+.setup_toolchain: &setup_toolchain
+  - apt-get update -qq && apt-get install -y -qq --no-install-recommends make python3 python3-pip zip
+  # The checks fall back to a built-in frontmatter parser when PyYAML is
+  # absent, but agreeing with a real parser is the point -- so CI installs it
+  # and is the authority on what parses.
+  - python3 -m pip install --quiet --break-system-packages pyyaml
+  # `make validate-manifests` shells out to `claude plugin validate`, which is
+  # entirely local -- no API key or login needed.
+  - npm install --global "$CLAUDE_CLI_PACKAGE"
+
+validate:
+  stage: validate
+  image: node:${NODE_VERSION}
+  before_script: *setup_toolchain
+  script:
+    - make list
+    # Unit tests first: a broken checker makes every check below meaningless.
+    - make test
+    - make validate-manifests
+    - make validate-coverage
+    - make validate-skills
+    - make validate-agent-docs
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $RELEASE_BRANCH

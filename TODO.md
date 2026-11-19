@@ -1,71 +1,50 @@
 # TODO
 
-## Add a skill-frontmatter validation action
+## Done — skill-frontmatter validation
 
-**Why.** Nothing in the current validation suite looks at a `SKILL.md`. `claude plugin validate
---strict` checks manifest *shape* and will report a YAML parse failure, but it never checks a
-description's length, and it reports failures against the *plugin*, not the offending file.
-`check-marketplace-coverage.py` only cross-checks paths. So the two failure modes that actually
-bite ship clean through CI:
+The validation action this file used to describe now exists:
 
-1. **`description` over 1024 characters.** The hard per-skill cap. Surfaces as an alert on the
-   surfaces that load the skill — long after the commit. Already hit two skills in the
-   `psyncopate/claude-skills` repo (`psyncopate-databricks-portal-access` at 1054,
-   `psyncopate-customer-stories` at 1387).
-2. **Frontmatter that doesn't parse as YAML.** A long unquoted one-line `description:` breaks the
-   moment it contains `: ` (colon-space) or ` #`. The skill then loads with *empty metadata — all
-   frontmatter fields silently dropped* — so it never fires and never errors. Already hit
-   `psyncopate-website-copy`, where `…three content types: general company pages` silently
-   disabled the whole skill.
+- `scripts/check-skill-frontmatter.py`, wired to `make validate-skills`
+- `scripts/check-agent-docs.py`, wired to `make validate-agent-docs`
+- `scripts/check-marketplace-coverage.py` extended to a superset of the checks
+  that were previously spread across two repos' validators
+- `scripts/hooks/pre-commit`, installed with `make install-hooks`
+- `tests/`, run by `make test` in every CI collection
 
-Both are mechanical. Neither should be caught by a human.
+Both failure modes it was written for are covered: a `description` over 1024
+characters, and frontmatter that doesn't parse. So are the `name` rules and the
+500-line cap.
 
-**Shape.** Follow the existing `validate-coverage` pattern exactly — a dependency-free stdlib
-Python script in `scripts/`, wired to a Makefile target, called from `validate.yml`, emitting
-`::error file=…::` annotations under `GITHUB_ACTIONS` so failures land on the PR diff.
+## Open
 
-- `scripts/check-skill-frontmatter.py`
-- `make validate-skills`, added to the `validate` target's prerequisites
-- a "Validate skill frontmatter" step in `.github/workflows/validate.yml`
+### Verify the combined description budget
 
-Walk every `SKILL.md` under both `skills/` and `plugins/` (plugins nest theirs at
-`plugins/<name>/skills/<skill>/SKILL.md`).
+`check-skill-frontmatter.py` warns when the summed description length passes
+**12,000 characters**. That number is a placeholder — the real budget is
+whatever Claude Code enforces when it emits
+`Skill listing over budget: N skills, X chars > Y budget`, and nobody has read
+`Y` off a real session.
 
-**Note on the YAML dependency.** The repo is currently stdlib-only, and PyYAML is not in the
-standard library. Either `pip install pyyaml` in the CI step (and document the local
-prerequisite), or hand-roll a check narrow enough to catch the real failure mode — a plain scalar
-on the `description:` line containing `: ` or ` #`. Prefer a real parser; the point of the check is
-to agree with the loader, and a hand-rolled approximation will drift.
+Capture that warning with a deliberately oversized skill set, read the actual
+ceiling, and replace the constant. Until then the warning is directionally
+useful and numerically wrong, which is worth fixing before anyone trusts it.
 
-### Checks to implement
+### Keep the shared CLAUDE.md block syncable
 
-Errors — fail the build:
+The generic half of `CLAUDE.md` is delimited by
+`<!-- BEGIN SHARED: claude-marketplace -->` / `<!-- END SHARED -->` and copied
+by hand into each downstream repo. `check-agent-docs.py` verifies the markers
+are present and balanced, but nothing verifies the *contents* match the
+template — there is no cross-repo reference to compare against.
 
-| Check | Rule |
-|---|---|
-| frontmatter present | a `---` delimited block at the very top of the file |
-| frontmatter parses | valid YAML, and a **mapping** (not a list or a bare scalar) |
-| `description` present | required |
-| `description` type | must be a string |
-| `description` length | **≤ 1024 characters**, measured on the *parsed* value, not the raw source lines |
-| `name` present | required in practice — omit it and Claude Code falls back to the install directory name, which for a marketplace install is a version string that changes on every update |
-| `name` type | must be a string |
-| `name` charset | lowercase letters, digits, hyphens only — `^[a-z0-9]+(-[a-z0-9]+)*$` |
-| `name` length | ≤ 64 characters |
-| `name` matches directory | for a standalone skill under `skills/`, `name` must equal its directory name |
-| `allowed-tools` / `disallowed-tools` | string, or an array whose entries are all strings |
-| `shell` | if present, exactly `bash` or `powershell` |
+Options, roughly in order of effort: publish the block's hash in this repo and
+have downstream repos assert it; ship the block as a file that downstream repos
+vendor and `include`-style concatenate at validate time; or leave it manual and
+accept the drift. Decide before a third downstream repo exists.
 
-Warnings — report, don't fail:
+### Decide whether `make validate` should run `--strict`
 
-| Check | Rule |
-|---|---|
-| unrecognized keys | the loader **ignores** unknown keys rather than rejecting them, so a typo'd key fails silently forever. Warn against the known set: `name`, `description`, `allowed-tools`, `disallowed-tools`, `shell`, `argument-hint`, `when_to_use`, `disable-model-invocation`, `user-invocable`, `hooks` |
-| `description` written as a plain scalar | folded block scalars (`>-`) are immune to the colon-space failure mode; a one-line plain `description:` is a latent break. Warn so it gets converted before someone edits in a colon |
-| `description` approaching the cap | flag above ~950 characters, so a small edit doesn't tip it over |
-| combined description budget | every loaded description shares one context budget; over it, Claude Code truncates descriptions, drops them for less-used skills, or degrades to names-only. Sum the descriptions per plugin and warn on an aggregate ceiling |
-
-### Not in scope
-
-Whether a description is *good* — accurate, well-triggered, routing-friendly — stays human. The
-check enforces the mechanical limits only.
+`check-skill-frontmatter.py` supports `--strict` (warnings become errors) and
+nothing uses it. A near-limit description or a plain-scalar style warning is
+exactly the kind of thing that gets ignored forever when it never fails a
+build. Consider turning it on for CI while leaving the pre-commit hook lenient.

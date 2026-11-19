@@ -1,0 +1,27 @@
+# GitLab CI entry point. The pipeline itself lives in .gitlab/ci/ so the three
+# CI collections in this repository (GitHub, Forgejo, GitLab) each sit in one
+# directory with its own README documenting the variables it reads.
+#
+# Variable names are deliberately identical across all three collections — see
+# .gitlab/ci/README.md.
+
+stages:
+  - validate
+  - build
+  - release
+
+variables:
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+  CLAUDE_CLI_PACKAGE: "@anthropic-ai/claude-code"
+  DIST_DIR: "dist"
+  RELEASE_BRANCH: "main"
+
+include:
+  - local: .gitlab/ci/validate.yml
+  - local: .gitlab/ci/release.yml
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $RELEASE_BRANCH

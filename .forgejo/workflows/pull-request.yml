@@ -1,0 +1,60 @@
+# Forgejo Actions — pull requests are validation only. Nothing is packaged or
+# published from a branch; packaging and releasing happen on push to main.
+#
+# Forgejo Actions speaks GitHub Actions syntax, so the steps below are the same
+# ones in .github/workflows/validate.yml. They are INLINED rather than reused
+# via `workflow_call`, because reusable-workflow support varies by Forgejo
+# version and an unsupported `uses:` fails the whole run. Keep the two in sync
+# by hand when the check list changes.
+name: Pull Request
+
+on:
+  pull_request:
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+  CLAUDE_CLI_PACKAGE: "@anthropic-ai/claude-code"
+
+jobs:
+  validate:
+    name: Manifests, skills and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install PyYAML
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: Install Claude Code CLI
+        run: npm install --global "$CLAUDE_CLI_PACKAGE"
+
+      - name: List discovered packages
+        run: make list
+
+      - name: Run validation script unit tests
+        run: make test
+
+      - name: Validate marketplace and plugin manifests
+        run: make validate-manifests
+
+      - name: Check marketplace coverage
+        run: make validate-coverage
+
+      - name: Validate skill frontmatter
+        run: make validate-skills
+
+      - name: Check AGENTS.md mirrors CLAUDE.md
+        run: make validate-agent-docs

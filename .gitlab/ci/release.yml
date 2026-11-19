@@ -1,0 +1,88 @@
+# GitLab CI — push to the release branch: package with the Makefile, upload the
+# archives to the project's Generic Package Registry, and create release
+# `v<marketplace version>`.
+#
+# The tag is the gate. If that version is already released the job exits
+# cleanly, so a release is cut exactly when `version` in
+# .claude-plugin/marketplace.json is bumped.
+#
+# Two tokens are in play, deliberately:
+#   CI_JOB_TOKEN   built in; sufficient to PUT package files.
+#   RELEASE_TOKEN  REQUIRED here. The Releases API does not accept the job
+#                  token for creating a release, so this must be a project or
+#                  group access token with `api` scope. GitHub and Forgejo fall
+#                  back to their built-in token; GitLab cannot.
+
+build:
+  stage: build
+  image: node:${NODE_VERSION}
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends make python3 zip
+  script:
+    - make package-all
+    - |
+      count=$(find "$DIST_DIR" -type f -name '*.zip' 2>/dev/null | wc -l | tr -d '[:space:]')
+      echo "Built $count archive(s)."
+      echo "PACKAGED=$count" >> build.env
+    - python3 scripts/prepare-release.py --dist "$DIST_DIR" >> build.env || true
+  artifacts:
+    paths:
+      - $DIST_DIR/
+    reports:
+      dotenv: build.env
+    expire_in: 14 days
+  rules:
+    - if: $CI_COMMIT_BRANCH == $RELEASE_BRANCH
+
+release:
+  stage: release
+  image: curlimages/curl:latest
+  needs:
+    - job: build
+      artifacts: true
+  variables:
+    PACKAGE_REGISTRY: "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic"
+  script:
+    - |
+      set -eu
+      if [ "${PACKAGED:-0}" = "0" ]; then
+        echo "No archives were built — every plugin is remote-sourced, or the template is unfilled. Nothing to release."
+        exit 0
+      fi
+      if [ -z "${RELEASE_TOKEN:-}" ]; then
+        echo "RELEASE_TOKEN is not set. GitLab's Releases API does not accept CI_JOB_TOKEN;" >&2
+        echo "add a project access token with 'api' scope as a masked CI/CD variable named RELEASE_TOKEN." >&2
+        exit 1
+      fi
+
+      tag="v${VERSION}"
+      status=$(curl -sS -o /dev/null -w '%{http_code}' \
+        --header "PRIVATE-TOKEN: ${RELEASE_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases/${tag}")
+      if [ "$status" = "200" ]; then
+        echo "Release ${tag} already exists — bump \"version\" in .claude-plugin/marketplace.json to cut a new one."
+        exit 0
+      fi
+
+      links=""
+      for asset in "${STAGING}"/*.zip; do
+        name=$(basename "$asset")
+        url="${PACKAGE_REGISTRY}/${CI_PROJECT_NAME}/${VERSION}/${name}"
+        echo "uploading ${name}"
+        curl -sS --fail --upload-file "$asset" \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" "$url"
+        [ -n "$links" ] && links="${links},"
+        links="${links}{\"name\":\"${name}\",\"url\":\"${url}\",\"link_type\":\"package\"}"
+      done
+
+      curl -sS --fail --request POST \
+        --header "PRIVATE-TOKEN: ${RELEASE_TOKEN}" \
+        --header "Content-Type: application/json" \
+        --data "$(printf '{"name":"%s","tag_name":"%s","ref":"%s","description":%s,"assets":{"links":[%s]}}' \
+            "$tag" "$tag" "$CI_COMMIT_SHA" \
+            "$(sed 's/\\/\\\\/g; s/"/\\"/g; s/$/\\n/' "$NOTES" | tr -d '\n' | sed 's/^/"/; s/$/"/')" \
+            "$links")" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/releases"
+      echo "Published ${tag}."
+  rules:
+    - if: $CI_COMMIT_BRANCH == $RELEASE_BRANCH

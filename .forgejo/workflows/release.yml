@@ -1,0 +1,125 @@
+# Forgejo Actions — push to main: validate, package, and publish the archives as
+# release `v<marketplace version>`. The tag is the gate: if that version is
+# already released this is a no-op, so a release is cut exactly when `version`
+# in .claude-plugin/marketplace.json is bumped.
+#
+# Forgejo ships no `gh` CLI, so releases are created through the Forgejo API
+# with curl. RELEASE_TOKEN is the shared secret name across all three CI
+# collections; it needs `write:repository` on this repository. Forgejo also
+# exposes a built-in GITHUB_TOKEN, used as the fallback.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+  PYTHON_VERSION: "3.12"
+  CLAUDE_CLI_PACKAGE: "@anthropic-ai/claude-code"
+  DIST_DIR: dist
+
+jobs:
+  validate:
+    name: Manifests, skills and coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install PyYAML
+        run: python3 -m pip install --quiet pyyaml
+
+      - name: Install Claude Code CLI
+        run: npm install --global "$CLAUDE_CLI_PACKAGE"
+
+      - name: List discovered packages
+        run: make list
+
+      - name: Run validation script unit tests
+        run: make test
+
+      - name: Validate marketplace and plugin manifests
+        run: make validate-manifests
+
+      - name: Check marketplace coverage
+        run: make validate-coverage
+
+      - name: Validate skill frontmatter
+        run: make validate-skills
+
+      - name: Check AGENTS.md mirrors CLAUDE.md
+        run: make validate-agent-docs
+
+  publish:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    needs: validate
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build skill and plugin archives
+        id: package
+        run: |
+          make package-all
+          count=$(find "$DIST_DIR" -type f -name '*.zip' 2>/dev/null | wc -l | tr -d '[:space:]')
+          echo "packaged=$count" >> "$GITHUB_OUTPUT"
+          echo "Built $count archive(s)."
+
+      - name: Stage release assets
+        id: stage
+        if: steps.package.outputs.packaged != '0'
+        run: python3 scripts/prepare-release.py --dist "$DIST_DIR"
+
+      # Forgejo's API mirrors Gitea's: create the release, then POST each asset
+      # to it. Two calls rather than one `gh release create`.
+      - name: Publish release
+        if: steps.package.outputs.packaged != '0'
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          FORGEJO_API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          VERSION: ${{ steps.stage.outputs.version }}
+          STAGING: ${{ steps.stage.outputs.staging }}
+          NOTES: ${{ steps.stage.outputs.notes }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
+            "${FORGEJO_API}/releases/tags/${tag}")
+          if [ "$status" = "200" ]; then
+            echo "Release ${tag} already exists — bump \"version\" in .claude-plugin/marketplace.json to cut a new one."
+            exit 0
+          fi
+
+          body=$(python3 -c 'import json,sys;print(json.dumps(open(sys.argv[1]).read()))' "$NOTES")
+          release_id=$(curl -sS -X POST \
+            -H "Authorization: token ${RELEASE_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"tag_name\":\"${tag}\",\"target_commitish\":\"${GITHUB_SHA}\",\"name\":\"${tag}\",\"body\":${body}}" \
+            "${FORGEJO_API}/releases" | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+
+          for asset in "${STAGING}"/*.zip; do
+            echo "uploading $(basename "$asset")"
+            curl -sS -X POST \
+              -H "Authorization: token ${RELEASE_TOKEN}" \
+              -F "attachment=@${asset}" \
+              "${FORGEJO_API}/releases/${release_id}/assets?name=$(basename "$asset")" >/dev/null
+          done
+          echo "Published ${tag}."
