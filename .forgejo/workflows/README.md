@@ -45,6 +45,15 @@ changes, update both files.**
   `actions/setup-python` resolve through whatever `[actions].DEFAULT_ACTIONS_URL`
   the instance is configured with (`code.forgejo.org`, or GitHub). If your
   instance is air-gapped, mirror those three actions first.
+- **Runner version.** The workflows use `actions/checkout@v7`,
+  `actions/setup-node@v7` and `actions/setup-python@v7`, which declare
+  `runs.using: node24`. Forgejo runner **v10.0.0 or later** (September 2025)
+  is required to run them; v9 and earlier reject the action. The job image
+  behind your `runs-on:` label should also have **Node.js 24**, because the
+  runner executes these actions with the image's own `node` (recent runners
+  default to a Node 24 image; older label mappings such as `node:20-bookworm`
+  need updating). If you're stuck on an older runner, pin these three actions
+  back to `@v4` in both files.
 
 ## What runs
 
