@@ -24,6 +24,13 @@ the moment a real package is registered.
 - `scripts/` — the validation scripts, the release stager, and `hooks/pre-commit`
 - `tests/` — unit tests for those scripts
 - `Makefile` — discovers packages by glob, so adding a package needs no Makefile change
+- `docs/` — a generic documentation set to copy into each downstream marketplace, indexed by `docs/README.md`:
+  - `common/` — AI basics for newcomers: what agents, skills, plugins, MCP and A2A are
+  - `getting-started/` — install guides, one per agent (Claude, ChatGPT, Genie, Copilot), plus an overview
+  - `developers/` — developer onboarding: how the marketplace works, writing a skill (every enforced rule and its reason), and what works in which agent
+  - `images/` — screenshots for the guides, one folder per agent, and how to make them
+  - `contributing.md` — the short contributor checklist
+  - `template-notes.md` — how to adopt the docs downstream; template-only
 - `dist/` — generated archives (gitignored)
 
 <!-- BEGIN SHARED: claude-marketplace -->
@@ -34,15 +41,35 @@ the moment a real package is registered.
 <!-- Anything repo-specific belongs OUTSIDE the markers.                      -->
 <!--                                                                          -->
 
+## Repository settings
+
+A few behaviours are per-repository settings, each with one home, so the hook,
+`make validate` and CI always agree. `README.md` ("Repository settings")
+explains each one.
+
+- `NAME_PREFIX` (`Makefile`) — when set, every skill, plugin and catalog entry
+  name must start with it.
+- `AGENT_DOCS_SOURCE` / `AGENT_DOCS_MIRROR` (`Makefile`) — which agent-docs file
+  is real and which is the symlink.
+- `ASSET_MARKETPLACE_SUFFIX` (release workflow `env:` / `variables:`) — whether
+  release assets carry `-mp<marketplace version>`.
+
+Change a setting in its home, never by editing a script's defaults or calling a
+script directly with different flags: the hook and CI go through the `Makefile`
+and the workflows, so anything else drifts from them.
+
 ## AGENTS.md and CLAUDE.md
 
-`CLAUDE.md` is the source of truth. `AGENTS.md` is a **symlink** to it, so an
-assistant looking for the other filename reads the same bytes and the two can
-never drift.
+One of these is the source of truth and the other is a **symlink** to it, so an
+assistant looking for either filename reads the same bytes and the two can
+never drift. By default `CLAUDE.md` is the source and `AGENTS.md` the symlink;
+a repository whose contributors mostly use Copilot, Codex or another agent that
+reads `AGENTS.md` may swap them, and records which it chose in
+`AGENT_DOCS_SOURCE` / `AGENT_DOCS_MIRROR` at the top of the `Makefile`.
 
-- **Edit `CLAUDE.md`.** Never write to `AGENTS.md`: on a normal checkout you
-  would be writing through the symlink into `CLAUDE.md` anyway, and on one
-  without symlink support you would be forking it.
+- **Edit the source file** — whichever of the two is not a symlink. Never write
+  to the symlink: on a normal checkout you would be writing through it into the
+  source anyway, and on one without symlink support you would be forking it.
 - `make validate-agent-docs` fails if the symlink is missing, points somewhere
   else, or — where a real file is used instead — has drifted.
 - **These two files hold the rules. `README.md` holds the background.** What
@@ -78,7 +105,8 @@ they are enforced mechanically instead of by review:
 | `SKILL.md` is ≤ 500 lines | `make validate-skills` |
 | Every package on disk is registered, and every `source` resolves | `make validate-coverage` |
 | Manifests pass `claude plugin validate --strict` | `make validate-manifests` |
-| `AGENTS.md` still mirrors `CLAUDE.md` | `make validate-agent-docs` |
+| With `NAME_PREFIX` set, every skill, plugin and catalog entry name starts with it | `make validate-skills`, `make validate-coverage` |
+| The agent-docs symlink still mirrors its source | `make validate-agent-docs` |
 
 Run `make validate` before committing. It is the same set, plus the warnings
 the hook reports but does not block on — a description at 980 characters, a
@@ -102,7 +130,7 @@ belong to the loader, not to this repository.
 | `make validate-manifests` | `claude plugin validate --strict` on the marketplace and each plugin |
 | `make validate-coverage` | Every package registered, every `source` resolvable |
 | `make validate-skills` | `SKILL.md` frontmatter, description length, line count, naming |
-| `make validate-agent-docs` | `AGENTS.md` still mirrors `CLAUDE.md` |
+| `make validate-agent-docs` | The agent-docs symlink still mirrors its source |
 | `make test` | Unit tests for the validation scripts |
 | `make install-hooks` / `make uninstall-hooks` | Install or remove the pre-commit hook |
 | `make package-all` | Build archives under `dist/` |
@@ -242,7 +270,8 @@ stays human.
 | unrecognized keys, plain-scalar style, near-limit sizes, combined budget | `check-skill-frontmatter.py` (warnings) |
 | package registered, `source` resolvable and loadable, names agree, reserved marketplace name | `check-marketplace-coverage.py` |
 | manifest shape | `claude plugin validate --strict` |
-| `AGENTS.md` mirrors `CLAUDE.md` | `check-agent-docs.py` |
+| name starts with `NAME_PREFIX`, when one is set | `check-skill-frontmatter.py`, `check-marketplace-coverage.py` |
+| the agent-docs mirror matches its source | `check-agent-docs.py` |
 | **whether a description is any good** — accurate, well-triggered, routing-friendly | **human review** |
 
 The last row is the point of the other rows: mechanical limits are enforced
@@ -260,6 +289,47 @@ Don't put `version` on a marketplace *entry* — it pins the entry, so installed
 users stop receiving updates until someone bumps it. A plugin's own
 `plugin.json` is where its version belongs, and it wins at install time.
 `make validate-coverage` warns in both directions.
+
+## Documentation (`docs/`)
+
+`docs/` is the master copy of documentation that downstream marketplaces copy
+and fill in, so it took real vendor research to write and should not have to be
+redone. Keep it generic.
+
+- **No organization specifics.** Use the placeholders listed in
+  `docs/template-notes.md`: `<owner>/<repo>`, `<marketplace-name>`, the
+  `example-` package prefix, and "your organization". A downstream repo fills
+  them in; the template never does.
+- **Describe this template's behaviour.** If you change release asset naming,
+  ZIP layout, the checks, or which file is the agent-docs source, update the
+  docs that mention it. `docs/template-notes.md` lists where each lives.
+- **Backport improvements.** When a downstream marketplace improves a guide or
+  re-checks vendor facts, copy the change back here, generalized, so the next
+  marketplace starts from it.
+- **Audience.** `common/` and `getting-started/` are for people new to AI:
+  plain language, no unexplained jargon, short steps. `contributing.md` and
+  `developers/` can assume a developer; `developers/` is onboarding, so it
+  explains *why* as well as *what*.
+- **Every getting-started guide has the same shape:** a table of surfaces with
+  *Desktop app*, *Web browser*, *Marketplace* and *Manual (ZIP)* columns; a
+  section per product, each with a marketplace install where supported and
+  always a manual install from the release ZIPs; then admin notes and
+  **References**.
+- **Vendor facts go stale.** Check the vendor's current documentation when
+  editing, keep each guide's **References** pointing at the pages it was
+  checked against, and keep the date at the top of
+  `docs/developers/agent-support.md` current. Mark anything the vendor doesn't
+  document as ❓, never a guess.
+- **The developer guide stays in step with the checks.**
+  `docs/developers/writing-skills.md` lists every rule the validators enforce,
+  with its reason. Add, remove or change a check and you update it in the same
+  change.
+- **Pictures.** Click paths are Mermaid diagrams. Quote any label containing
+  punctuation, and check each diagram renders. Screenshots go in
+  `docs/images/<agent>/`, highlighted as `docs/images/README.md` describes,
+  with no account, workspace or personal names visible; until one exists, mark
+  its spot with `<!-- screenshot: images/<agent>/<file>.png — what it shows -->`.
+  Never hotlink vendor images.
 
 ## The three CI collections
 
@@ -279,7 +349,7 @@ Rules when touching any of them:
   checks" — quietly stops being true.
 - **Keep variable and secret names identical across collections.**
   `NODE_VERSION`, `PYTHON_VERSION`, `CLAUDE_CLI_PACKAGE`, `DIST_DIR`,
-  `RELEASE_BRANCH`, and the `RELEASE_TOKEN` secret mean the same thing
+  `ASSET_MARKETPLACE_SUFFIX`, `RELEASE_BRANCH`, and the `RELEASE_TOKEN` secret mean the same thing
   everywhere. Where a host genuinely differs — GitLab's Releases API refuses
   `CI_JOB_TOKEN`, so `RELEASE_TOKEN` is mandatory there — document the
   difference in that collection's README rather than renaming anything.

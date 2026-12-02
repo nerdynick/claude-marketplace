@@ -112,6 +112,11 @@ def main() -> int:
         default=".claude-plugin/marketplace.json",
         help="default: .claude-plugin/marketplace.json",
     )
+    parser.add_argument(
+        "--name-prefix",
+        default="",
+        help="namespace every package name must start with, e.g. acme- (default: none)",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -184,6 +189,27 @@ def main() -> int:
     if untouched_template:
         print("No plugins or skills registered or on disk yet — nothing to cross-check.")
         return 1 if errors else 0
+
+    # --- Namespace prefix ----------------------------------------------------
+    # Every package shares one install namespace with every other marketplace a
+    # user has added, so a bare name like `budget-review` collides sooner or
+    # later. A repository that sets a prefix makes each name unmistakably its own.
+    prefix = args.name_prefix
+    if prefix:
+        for directory in disk_plugins + disk_skills:
+            if not directory.name.startswith(prefix):
+                fail(
+                    f'package directory "{directory.name}" must start with the '
+                    f'"{prefix}" namespace; rename it to "{prefix}{directory.name}"',
+                    directory,
+                )
+        for entry in entries:
+            name = entry.get("name") if isinstance(entry, dict) else None
+            if isinstance(name, str) and name and not name.startswith(prefix):
+                fail(
+                    f'marketplace entry "{name}" must start with the "{prefix}" '
+                    f'namespace; rename it to "{prefix}{name}"'
+                )
 
     # `metadata.pluginRoot` is prepended to relative sources, letting an entry
     # say "formatter" instead of "./plugins/formatter".

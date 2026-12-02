@@ -25,6 +25,7 @@ env:
   # Shared across the GitHub, Forgejo and GitLab collections -- see
   # .github/workflows/README.md for the full variable reference.
   DIST_DIR: dist
+  ASSET_MARKETPLACE_SUFFIX: "true"
 
 jobs:
   validate:

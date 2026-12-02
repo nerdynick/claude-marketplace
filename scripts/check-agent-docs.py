@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Keep CLAUDE.md and AGENTS.md from drifting apart.
 
-Different assistants read different filenames. CLAUDE.md is the source of
-truth; AGENTS.md is the same bytes under the name other tooling looks for.
-Two arrangements are accepted:
+Different assistants read different filenames: Claude Code reads CLAUDE.md,
+Copilot, Codex and most others read AGENTS.md. One is the source of truth
+(`--source`, CLAUDE.md by default) and the other (`--mirror`) is the same bytes
+under the other name. Which is which is a repository setting -- see
+AGENT_DOCS_SOURCE in the Makefile. Two arrangements are accepted:
 
-  * a symlink `AGENTS.md -> CLAUDE.md` (preferred -- it cannot drift), or
-  * a regular file whose contents are byte-identical to CLAUDE.md.
+  * a symlink `<mirror> -> <source>` (preferred -- it cannot drift), or
+  * a regular file whose contents are byte-identical to the source.
 
-A stale AGENTS.md is worse than a missing one: an assistant reads it, follows
+A stale mirror is worse than a missing one: an assistant reads it, follows
 rules that were revised months ago, and nothing anywhere reports a problem.
 
-The script also checks the SHARED block markers. The generic half of CLAUDE.md
-is maintained in the `claude-marketplace` template and copied into each repo
+The script also checks the SHARED block markers. The generic half of the source
+file is maintained in the `claude-marketplace` template and copied into each repo
 built from it; the markers are what make that half findable, so an unbalanced
 or missing pair means the next sync has nothing to aim at.
 
@@ -65,9 +67,18 @@ def main() -> int:
         print(f"error: {args.source} is missing", file=sys.stderr)
         return 1
 
+    if source.is_symlink():
+        fail(
+            source,
+            f"{args.source} is a symlink, but it is configured as the source of truth. "
+            f"Either swap the files (make {args.source} the real file and "
+            f"`ln -s {args.source} {args.mirror}`) or swap AGENT_DOCS_SOURCE and "
+            "AGENT_DOCS_MIRROR in the Makefile back to match them",
+        )
+
     text = source.read_text(encoding="utf-8")
 
-    # --- AGENTS.md mirrors CLAUDE.md ---------------------------------------
+    # --- The mirror matches the source ------------------------------------
     if not mirror.exists() and not mirror.is_symlink():
         fail(
             mirror,
@@ -91,7 +102,7 @@ def main() -> int:
             fail(
                 mirror,
                 f"{args.mirror} is a maintained copy that has drifted from "
-                f"{args.source}. Regenerate it with `make sync-agent-docs`, or replace "
+                f"{args.source}. Regenerate it with `cp {args.source} {args.mirror}`, or replace "
                 f"it with a symlink so it can never drift again",
             )
     else:

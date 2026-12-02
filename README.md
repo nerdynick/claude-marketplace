@@ -50,12 +50,38 @@ is no single artifact that covers all of them.
    - [`.github/workflows/`](.github/workflows/README.md) — GitHub Actions
    - [`.forgejo/workflows/`](.forgejo/workflows/README.md) — Forgejo, Codeberg, Gitea
    - [`.gitlab/ci/`](.gitlab/ci/README.md) — GitLab CI (via `.gitlab-ci.yml`)
-3. **Install the hook.** `make install-hooks` — see below.
-4. **Add packages** under `skills/` or `plugins/`, register each in the
+3. **Choose your settings.** Three optional ones, below.
+4. **Install the hook.** `make install-hooks` — see below.
+5. **Add packages** under `skills/` or `plugins/`, register each in the
    catalog, and run `make validate`.
 
 An untouched template passes validation on purpose, so CI is green from the
 first commit.
+
+### Repository settings
+
+Each defaults to the template's behaviour; change it once, in one place, and the
+hook, `make validate` and CI all follow.
+
+| Setting | Where | Default | Change it to |
+|---|---|---|---|
+| `NAME_PREFIX` | top of the `Makefile` | empty (no check) | a namespace such as `acme-`, to fail any skill, plugin or catalog entry whose name doesn't start with it |
+| `AGENT_DOCS_SOURCE` / `AGENT_DOCS_MIRROR` | top of the `Makefile` | `CLAUDE.md` / `AGENTS.md` | `AGENTS.md` / `CLAUDE.md` if your contributors mostly use Copilot, Codex or another agent that reads `AGENTS.md`. Swap the real file and the symlink to match |
+| `ASSET_MARKETPLACE_SUFFIX` | `env:` / `variables:` of your CI collection's release workflow | `true` | `false` to name release assets `<package>-<version>.zip`, without `-mp<marketplace version>` |
+
+A prefix is worth setting as soon as people outside your team might add your
+marketplace: package names share one install namespace across every
+marketplace a user has added, so a bare `budget-review` collides sooner or
+later.
+
+To swap the agent docs:
+
+```
+git mv CLAUDE.md AGENTS.md.tmp && rm -f AGENTS.md && git mv AGENTS.md.tmp AGENTS.md
+ln -s AGENTS.md CLAUDE.md && git add CLAUDE.md
+```
+
+then set the two Makefile values and run `make validate-agent-docs`.
 
 ## The guardrails, and why they exist
 
@@ -71,7 +97,8 @@ That is the entire reason this repository carries validation at all:
 | `make validate-skills` | `description` over 1024 characters; frontmatter that doesn't parse; a missing, malformed, or directory-mismatched `name`; a `SKILL.md` past 500 lines |
 | `make validate-coverage` | a package on disk that nobody registered; a `source` that points nowhere, escapes the root, or isn't loadable; an entry name that disagrees with the name on disk; a reserved marketplace name |
 | `make validate-manifests` | manifest shape, via `claude plugin validate --strict` |
-| `make validate-agent-docs` | `AGENTS.md` drifting away from `CLAUDE.md` |
+| `make validate-skills`, `make validate-coverage` | with `NAME_PREFIX` set, a skill, plugin or catalog entry outside the namespace |
+| `make validate-agent-docs` | the mirror (`AGENTS.md` by default) drifting away from its source |
 | `make test` | a checker that has stopped catching anything |
 
 They run in three places, deliberately overlapping: the **pre-commit hook**
@@ -87,7 +114,7 @@ release**.
 | `make validate-manifests` | `claude plugin validate --strict` on the marketplace and each plugin |
 | `make validate-coverage` | Every package registered, every `source` resolvable |
 | `make validate-skills` | `SKILL.md` frontmatter, description length, line count, naming |
-| `make validate-agent-docs` | `AGENTS.md` still mirrors `CLAUDE.md` |
+| `make validate-agent-docs` | The agent-docs mirror still matches its source |
 | `make test` | Unit tests for the validation scripts |
 | `make install-hooks` | Point `core.hooksPath` at `scripts/hooks/` |
 | `make uninstall-hooks` | Unset it again |
@@ -105,12 +132,32 @@ make install-hooks
 
 This sets `core.hooksPath` to the tracked `scripts/hooks/` directory rather
 than copying anything into `.git/hooks`, so the hook updates with the
-repository instead of going stale. It runs the validation scripts plus
+repository instead of going stale. It runs the same `make` targets as CI, so it
+honours the repository settings above, plus
 `claude plugin validate` when the CLI is on `PATH`, and takes well under a
 second.
 
 Bypass with `git commit --no-verify`, or `SKIP_SKILL_CHECKS=1` to skip just
 this hook. CI runs the same checks either way.
+
+## Documentation
+
+[`docs/`](docs/README.md) is a ready-made documentation set for a
+marketplace's users and contributors, meant to be copied into each marketplace
+built from this template:
+
+- **AI basics**: what agents, skills, plugins, MCP and A2A are, for people new
+  to AI
+- **Getting started**: install guides for Claude, ChatGPT, Genie and Copilot,
+  covering desktop apps, the web, the marketplace and manual ZIP installs
+- **Developer guide**: how the marketplace works, how to write a skill (every
+  enforced rule and why), and a comparison of what works in which agent
+- **Contributing**: the short checklist
+
+The vendor facts were researched against official documentation and are dated.
+[`docs/template-notes.md`](docs/template-notes.md) explains how to adopt the
+docs: the placeholders to fill in, the facts to re-check, and the limits that
+apply on hosts other than GitHub.
 
 ## Repository layout
 
@@ -130,6 +177,7 @@ scripts/
 tests/                          # unit tests for the scripts above
 skills/                         # standalone skills, one directory each
 plugins/                        # plugins, one directory each
+docs/                           # generic documentation to copy downstream
 dist/                           # generated archives (gitignored)
 ```
 
@@ -145,6 +193,10 @@ Two levels, and a release asset name carries both:
 So `demo-0.2.0-mp0.4.0.zip` is v0.2.0 of that plugin as shipped in marketplace
 release v0.4.0.
 
+To name assets after the package alone (`demo-0.2.0.zip`), set
+`ASSET_MARKETPLACE_SUFFIX: "false"` in your host's release workflow; see
+[Repository settings](#repository-settings).
+
 **The tag is the gate.** A release is cut exactly when the marketplace version
 is bumped; a push whose version is already released is a clean no-op.
 
@@ -157,6 +209,8 @@ them.
 `CLAUDE.md` holds the rules an AI assistant should follow in this repository,
 and `AGENTS.md` is a symlink to it so assistants that look for the other name
 find the same content. Both defer to this README for background and scope.
+A repository can make `AGENTS.md` the real file instead; see
+[Repository settings](#repository-settings).
 
 If you build a marketplace from this template, the generic half of `CLAUDE.md`
 is marked with `<!-- BEGIN SHARED -->` / `<!-- END SHARED -->`. That span is

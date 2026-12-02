@@ -15,6 +15,7 @@ variables:
   PYTHON_VERSION: "3.12"
   CLAUDE_CLI_PACKAGE: "@anthropic-ai/claude-code"
   DIST_DIR: "dist"
+  ASSET_MARKETPLACE_SUFFIX: "true"
   RELEASE_BRANCH: "main"
 
 include:

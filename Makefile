@@ -8,6 +8,21 @@ SHELL := /bin/bash
 # `?=` so the CI collections can override it via the DIST_DIR environment
 # variable they all document, without editing this file.
 DIST_DIR ?= dist
+
+# --- Repository settings ---------------------------------------------------
+# Set these here, once, for the repository built from this template. Each is
+# `?=` so a one-off run can override it from the environment.
+#
+# NAME_PREFIX: a namespace every skill, plugin, and skill inside a plugin must
+# start with, e.g. `acme-`. Empty (the default) checks nothing. Enforced by
+# validate-skills and validate-coverage.
+NAME_PREFIX ?=
+#
+# AGENT_DOCS_SOURCE / AGENT_DOCS_MIRROR: which assistant-guidance file is the
+# real one and which is the symlink to it. Swap them if your contributors
+# mostly use an agent that reads AGENTS.md (Copilot, Codex) rather than Claude.
+AGENT_DOCS_SOURCE ?= CLAUDE.md
+AGENT_DOCS_MIRROR ?= AGENTS.md
 PACKAGES_DIR := $(DIST_DIR)
 SKILLS_DIR := skills
 PLUGINS_DIR := plugins
@@ -38,7 +53,7 @@ help:
 	@echo "  make validate-manifests   Validate the marketplace and plugin manifests"
 	@echo "  make validate-coverage    Check every package is registered in the marketplace"
 	@echo "  make validate-skills      Check SKILL.md frontmatter, length and naming"
-	@echo "  make validate-agent-docs  Check AGENTS.md still mirrors CLAUDE.md"
+	@echo "  make validate-agent-docs  Check $(AGENT_DOCS_MIRROR) still mirrors $(AGENT_DOCS_SOURCE)"
 	@echo "  make test                 Run the unit tests for the validation scripts"
 	@echo "  make install-hooks        Install the git pre-commit hook"
 	@echo "  make uninstall-hooks      Remove the git pre-commit hook"
@@ -83,19 +98,23 @@ validate-coverage:
 	@python3 $(COVERAGE_SCRIPT) \
 		--manifest $(MARKETPLACE_JSON) \
 		--plugins-dir $(PLUGINS_DIR) \
-		--skills-dir $(SKILLS_DIR)
+		--skills-dir $(SKILLS_DIR) \
+		--name-prefix "$(NAME_PREFIX)"
 
 # Nothing else opens a SKILL.md. Every failure this catches is silent at
 # runtime -- the skill loads with empty metadata, or never fires at all.
 validate-skills:
 	@python3 $(FRONTMATTER_SCRIPT) \
 		--plugins-dir $(PLUGINS_DIR) \
-		--skills-dir $(SKILLS_DIR)
+		--skills-dir $(SKILLS_DIR) \
+		--name-prefix "$(NAME_PREFIX)"
 
-# A stale AGENTS.md is worse than a missing one: an assistant reads it and
+# A stale mirror is worse than a missing one: an assistant reads it and
 # follows rules that were revised months ago.
 validate-agent-docs:
-	@python3 $(AGENT_DOCS_SCRIPT)
+	@python3 $(AGENT_DOCS_SCRIPT) \
+		--source $(AGENT_DOCS_SOURCE) \
+		--mirror $(AGENT_DOCS_MIRROR)
 
 # The checks above catch bad content; these catch a check that has stopped
 # catching anything. CI runs both.

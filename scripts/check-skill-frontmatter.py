@@ -359,7 +359,7 @@ class Report:
         self.warnings.append((self.rel(path), message))
 
 
-def check_skill(path: Path, report: Report) -> int:
+def check_skill(path: Path, report: Report, name_prefix: str = "") -> int:
     """Validate one SKILL.md. Returns its description length for the budget sum."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -431,6 +431,12 @@ def check_skill(path: Path, report: Report) -> int:
                 path,
                 f"`name: {name}` does not match its directory `{directory}/`. The two "
                 "must be identical -- rename the directory or the field so they agree",
+            )
+        if name_prefix and not name.startswith(name_prefix):
+            report.error(
+                path,
+                f"`name: {name}` must start with the `{name_prefix}` namespace. Rename "
+                f"the skill and its directory to `{name_prefix}{name}`",
             )
 
     # --- description ------------------------------------------------------
@@ -534,6 +540,11 @@ def main() -> int:
         default=BUDGET,
         help=f"combined description budget to warn at (default: {BUDGET})",
     )
+    parser.add_argument(
+        "--name-prefix",
+        default="",
+        help="namespace every skill name must start with, e.g. acme- (default: none)",
+    )
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
@@ -544,7 +555,7 @@ def main() -> int:
         print("No SKILL.md files found -- nothing to check.")
         return 0
 
-    total = sum(check_skill(path, report) for path in skills)
+    total = sum(check_skill(path, report, args.name_prefix) for path in skills)
 
     if total > args.budget:
         report.warnings.append(

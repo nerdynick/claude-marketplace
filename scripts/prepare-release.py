@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Stage the archives built by `make package-all` for a GitHub release.
 
-Versioning has two levels and an asset name carries both:
+Versioning has two levels:
 
   * The **marketplace version** — root `version` in marketplace.json — is the
     release identity, published as tag `v<version>`.
   * Each package's **own version** — `version` in a plugin's plugin.json, or the
     `version` on its marketplace entry — identifies the package within it.
 
-So `nerdynik-demo-0.2.0-mp0.4.0.zip` is v0.2.0 of that plugin as shipped in
-marketplace release v0.4.0. A package declaring no version of its own is staged
-as `<package>-mp<marketplace version>.zip`.
+By default an asset name carries both: `acme-demo-0.2.0-mp0.4.0.zip` is v0.2.0
+of that plugin as shipped in marketplace release v0.4.0, and a package declaring
+no version of its own is staged as `<package>-mp<marketplace version>.zip`.
+
+With `--no-marketplace-suffix` (or ASSET_MARKETPLACE_SUFFIX=false in the release
+workflow) the asset is named after the package alone -- `acme-demo-0.2.0.zip`,
+or `<package>.zip` when unversioned -- and the release it is attached to says
+which marketplace version shipped it. Shorter names are friendlier to people
+downloading by hand; the suffix makes a downloaded file self-describing.
 
 Everything is written under the (gitignored) dist tree; nothing here builds or
 packages, so the Makefile stays the single source of truth for archives.
@@ -18,6 +24,7 @@ packages, so the Makefile stays the single source of truth for archives.
 Usage:
     scripts/prepare-release.py [--root DIR] [--dist DIR] [--plugins-dir NAME]
                                [--skills-dir NAME] [--staging DIR] [--notes FILE]
+                               [--[no-]marketplace-suffix]
 """
 
 from __future__ import annotations
@@ -41,6 +48,14 @@ def emit(**outputs: str) -> None:
                 handle.write(f"{key}={value}\n")
 
 
+def env_flag(name: str, default: bool) -> bool:
+    """Read a true/false repository setting from the environment."""
+    value = os.environ.get(name, "").strip().lower()
+    if not value:
+        return default
+    return value not in {"0", "false", "no", "off"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="repository root (default: .)")
@@ -53,6 +68,13 @@ def main() -> int:
         "--manifest",
         default=".claude-plugin/marketplace.json",
         help="default: .claude-plugin/marketplace.json",
+    )
+    parser.add_argument(
+        "--marketplace-suffix",
+        action=argparse.BooleanOptionalAction,
+        default=env_flag("ASSET_MARKETPLACE_SUFFIX", True),
+        help="append -mp<marketplace version> to every asset name "
+        "(default: on, or ASSET_MARKETPLACE_SUFFIX from the environment)",
     )
     args = parser.parse_args()
 
@@ -150,7 +172,9 @@ def main() -> int:
     rows = []
     for kind, archive, own in found:
         stem = f"{archive.stem}-{own}" if own else archive.stem
-        asset = f"{stem}-mp{marketplace_version}.zip"
+        if args.marketplace_suffix:
+            stem = f"{stem}-mp{marketplace_version}"
+        asset = f"{stem}.zip"
         shutil.copy2(archive, staging / asset)
         rows.append((archive.stem, kind, own or "—", asset))
         print(f"staged {kind:7} {archive.stem:32} -> {asset}")
@@ -166,7 +190,9 @@ def main() -> int:
         lines.append(f"| `{name}` | {kind} | {own} | `{asset}` |")
     lines += [
         "",
-        "Assets are named `<package>-<package version>-mp<marketplace version>.zip`.",
+        "Assets are named `<package>-<package version>-mp<marketplace version>.zip`."
+        if args.marketplace_suffix
+        else "Assets are named `<package>-<package version>.zip`.",
         "",
     ]
 

@@ -22,6 +22,7 @@ env:
   PYTHON_VERSION: "3.12"
   CLAUDE_CLI_PACKAGE: "@anthropic-ai/claude-code"
   DIST_DIR: dist
+  ASSET_MARKETPLACE_SUFFIX: "true"
 
 jobs:
   validate:
@@ -59,7 +60,7 @@ jobs:
       - name: Validate skill frontmatter
         run: make validate-skills
 
-      - name: Check AGENTS.md mirrors CLAUDE.md
+      - name: Check the agent docs mirror each other
         run: make validate-agent-docs
 
   publish:

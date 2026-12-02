@@ -35,7 +35,7 @@ In order, because a broken checker makes everything after it meaningless:
 2. `make validate-manifests` — `claude plugin validate --strict`
 3. `make validate-coverage` — every package registered, every source resolvable
 4. `make validate-skills` — SKILL.md frontmatter, description length, line count, naming
-5. `make validate-agent-docs` — `AGENTS.md` still mirrors `CLAUDE.md`
+5. `make validate-agent-docs` — the agent-docs mirror (`AGENTS.md` by default) still matches its source
 
 Steps 2–5 are the same checks `scripts/hooks/pre-commit` runs locally. The hook
 is the fast mirror and can be bypassed with `--no-verify`; this is the backstop
@@ -52,6 +52,7 @@ under **Settings → Secrets and variables → Actions → Variables**.
 | `PYTHON_VERSION` | `3.12` | validate, release | Python for the validation scripts and unit tests |
 | `CLAUDE_CLI_PACKAGE` | `@anthropic-ai/claude-code` | validate | npm package providing `claude plugin validate` |
 | `DIST_DIR` | `dist` | release | Where `make package-all` writes archives |
+| `ASSET_MARKETPLACE_SUFFIX` | `true` | release | `false` names release assets `<package>-<version>.zip` instead of `<package>-<version>-mp<marketplace version>.zip` |
 | `RELEASE_BRANCH` | `main` | release | Branch a release is cut from. On GitHub this is the `on: push: branches:` list |
 
 ## Secrets

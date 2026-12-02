@@ -54,9 +54,11 @@ run() {
 
 echo "pre-commit: validating skills and marketplace…"
 
-run "skill frontmatter"   python3 scripts/check-skill-frontmatter.py
-run "marketplace coverage" python3 scripts/check-marketplace-coverage.py
-run "agent docs"          python3 scripts/check-agent-docs.py
+# Through the Makefile targets, not the scripts directly, so the hook picks up
+# the repository settings (NAME_PREFIX, AGENT_DOCS_SOURCE...) exactly as CI does.
+run "skill frontmatter"   make --no-print-directory validate-skills
+run "marketplace coverage" make --no-print-directory validate-coverage
+run "agent docs"          make --no-print-directory validate-agent-docs
 
 # `claude plugin validate` is the authority on manifest shape, but the CLI is
 # not always installed locally. CI always runs it, so a missing CLI downgrades

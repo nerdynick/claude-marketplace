@@ -40,6 +40,7 @@ def load(filename: str):
 frontmatter = load("check-skill-frontmatter.py")
 coverage = load("check-marketplace-coverage.py")
 agent_docs = load("check-agent-docs.py")
+release = load("prepare-release.py")
 
 
 GOOD_DESCRIPTION = (
@@ -408,13 +409,13 @@ class CoverageTestCase(RepoTestCase):
         )
         self.repo.skill(f"plugins/{name}/skills/{name}-skill", f"{name}-skill")
 
-    def run_check(self) -> tuple[int, str]:
+    def run_check(self, *extra: str) -> tuple[int, str]:
         import contextlib
         import io
         import sys
 
         argv = sys.argv
-        sys.argv = ["check", "--root", str(self.repo.path)]
+        sys.argv = ["check", "--root", str(self.repo.path), *extra]
         out, err = io.StringIO(), io.StringIO()
         try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -670,6 +671,150 @@ class TestAgentDocs(RepoTestCase):
         os.symlink("CLAUDE.md", self.repo.path / "AGENTS.md")
         self.assertEqual(self.run_check()[0], 0)
         self.assertEqual(self.run_check("--require-shared-block")[0], 1)
+
+
+# ---------------------------------------------------------------------------
+# Agent docs with the source swapped (AGENT_DOCS_SOURCE=AGENTS.md)
+# ---------------------------------------------------------------------------
+class TestAgentDocsSwapped(RepoTestCase):
+    SWAP = ("--source", "AGENTS.md", "--mirror", "CLAUDE.md")
+    run_check = TestAgentDocs.run_check
+
+    def test_swapped_symlink_passes(self) -> None:
+        self.repo.write("AGENTS.md", "# Guidance\n")
+        os.symlink("AGENTS.md", self.repo.path / "CLAUDE.md")
+        code, output = self.run_check(*self.SWAP)
+        self.assertEqual(code, 0, output)
+        self.assertIn("CLAUDE.md is a symlink of AGENTS.md", output)
+
+    def test_default_orientation_fails_when_swapped(self) -> None:
+        self.repo.write("CLAUDE.md", "# Guidance\n")
+        os.symlink("CLAUDE.md", self.repo.path / "AGENTS.md")
+        code, output = self.run_check(*self.SWAP)
+        self.assertEqual(code, 1)
+        self.assertIn("AGENTS.md is a symlink, but it is configured as the source", output)
+
+    def test_drift_hint_names_a_real_command(self) -> None:
+        self.repo.write("AGENTS.md", "# Guidance\nnew rule\n")
+        self.repo.write("CLAUDE.md", "# Guidance\n")
+        code, output = self.run_check(*self.SWAP)
+        self.assertEqual(code, 1)
+        self.assertIn("cp AGENTS.md CLAUDE.md", output)
+        self.assertNotIn("make sync-agent-docs", output)
+
+
+# ---------------------------------------------------------------------------
+# Namespace prefix (NAME_PREFIX)
+# ---------------------------------------------------------------------------
+class TestSkillNamePrefix(RepoTestCase):
+    def check(self, path: Path, prefix: str = "acme-") -> "frontmatter.Report":
+        report = frontmatter.Report(self.repo.path)
+        frontmatter.check_skill(path, report, prefix)
+        return report
+
+    def test_prefixed_skill_passes(self) -> None:
+        path = self.repo.skill("skills/acme-budget", "acme-budget")
+        self.assertNoErrors(self.check(path))
+
+    def test_unprefixed_skill_fails(self) -> None:
+        path = self.repo.skill("skills/budget", "budget")
+        self.assertErrorMatching(self.check(path), "must start with the `acme-` namespace")
+
+    def test_unprefixed_skill_inside_a_plugin_fails(self) -> None:
+        path = self.repo.skill("plugins/acme-kit/skills/budget", "budget")
+        self.assertErrorMatching(self.check(path), "acme-budget")
+
+    def test_no_prefix_configured_accepts_any_name(self) -> None:
+        path = self.repo.skill("skills/budget", "budget")
+        self.assertNoErrors(self.check(path, prefix=""))
+
+
+class TestCoverageNamePrefix(CoverageTestCase):
+    def test_prefixed_plugin_passes(self) -> None:
+        self.plugin("acme-kit")
+        self.manifest(plugins=[{"name": "acme-kit", "source": "./plugins/acme-kit"}])
+        code, output = self.run_check("--name-prefix", "acme-")
+        self.assertEqual(code, 0, output)
+
+    def test_unprefixed_plugin_fails(self) -> None:
+        self.plugin("kit")
+        self.manifest(plugins=[{"name": "kit", "source": "./plugins/kit"}])
+        code, output = self.run_check("--name-prefix", "acme-")
+        self.assertEqual(code, 1)
+        self.assertIn('package directory "kit" must start with the "acme-" namespace', output)
+        self.assertIn('marketplace entry "kit"', output)
+
+    def test_unprefixed_standalone_skill_fails(self) -> None:
+        self.repo.skill("skills/solo", "solo")
+        self.manifest(plugins=[{"name": "solo", "source": "./skills/solo"}])
+        code, output = self.run_check("--name-prefix", "acme-")
+        self.assertEqual(code, 1)
+        self.assertIn('"acme-solo"', output)
+
+    def test_empty_prefix_checks_nothing(self) -> None:
+        self.plugin("kit")
+        self.manifest(plugins=[{"name": "kit", "source": "./plugins/kit"}])
+        code, output = self.run_check("--name-prefix", "")
+        self.assertEqual(code, 0, output)
+
+
+# ---------------------------------------------------------------------------
+# Release staging (ASSET_MARKETPLACE_SUFFIX)
+# ---------------------------------------------------------------------------
+class TestReleaseAssetNames(RepoTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.saved_env = os.environ.pop("ASSET_MARKETPLACE_SUFFIX", None)
+        self.addCleanup(self.restore_env)
+        import json
+
+        self.repo.write(
+            ".claude-plugin/marketplace.json",
+            json.dumps({"name": "m", "owner": {"name": "o"}, "version": "0.4.0", "plugins": []}),
+        )
+        self.repo.write(
+            "plugins/acme-kit/.claude-plugin/plugin.json",
+            json.dumps({"name": "acme-kit", "version": "1.2.0"}),
+        )
+        self.repo.write("dist/plugins/acme-kit.zip", "zip")
+        self.repo.write("dist/skills/acme-solo.zip", "zip")
+
+    def restore_env(self) -> None:
+        os.environ.pop("ASSET_MARKETPLACE_SUFFIX", None)
+        if self.saved_env is not None:
+            os.environ["ASSET_MARKETPLACE_SUFFIX"] = self.saved_env
+
+    def stage(self, *extra: str) -> list[str]:
+        import contextlib
+        import io
+        import sys
+
+        argv = sys.argv
+        sys.argv = ["stage", "--root", str(self.repo.path), *extra]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(release.main(), 0)
+        finally:
+            sys.argv = argv
+        return sorted(p.name for p in (self.repo.path / "dist" / "release").iterdir())
+
+    def test_default_names_carry_the_marketplace_version(self) -> None:
+        self.assertEqual(self.stage(), ["acme-kit-1.2.0-mp0.4.0.zip", "acme-solo-mp0.4.0.zip"])
+
+    def test_flag_drops_the_marketplace_suffix(self) -> None:
+        self.assertEqual(
+            self.stage("--no-marketplace-suffix"), ["acme-kit-1.2.0.zip", "acme-solo.zip"]
+        )
+
+    def test_environment_setting_drops_the_marketplace_suffix(self) -> None:
+        os.environ["ASSET_MARKETPLACE_SUFFIX"] = "false"
+        self.assertEqual(self.stage(), ["acme-kit-1.2.0.zip", "acme-solo.zip"])
+
+    def test_release_notes_describe_the_naming_in_use(self) -> None:
+        self.stage("--no-marketplace-suffix")
+        notes = (self.repo.path / "dist" / "release-notes.md").read_text()
+        self.assertIn("`<package>-<package version>.zip`", notes)
+        self.assertNotIn("-mp", notes)
 
 
 if __name__ == "__main__":
